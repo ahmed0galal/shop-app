@@ -1,7 +1,7 @@
-# shop-app (mobile PWA) - v3.0.0
+# shop-app (mobile PWA) - v3.0.2
 
 Live: https://ahmed0galal.github.io/shop-app/
-Repo: ahmed0galal/shop-app, branch main, (APP_VER 3.0.0, service worker cache shop-v15).
+Repo: ahmed0galal/shop-app, branch main, (APP_VER 3.0.2, service worker cache shop-v17).
 
 Files
 - index.html: the whole app (UI, logic, SQLite via sql.js, Arabic RTL). Single file.
@@ -14,6 +14,7 @@ Data rules
 - Backup: share or download a file from the app.
 
 Changes by version (newest first)
+- 3.0.2: app name is now Veto (title, header, manifest) and new hanger-with-V icon on a teal badge.
 - 3.0.0: new look. Big sell button, big touch targets, clearer home (today sales, 4 big jobs, alerts for customer balances / low stock / no backup), bigger Arabic text, stronger contrast, sticky "complete sale" bar, discount/seller folded away. Logic and data unchanged.
 - 2.2.4: share-backup falls back to download when the phone denies sharing; all errors in Arabic.
 - 2.2.3: reliable update path (network-first page, update bar).
