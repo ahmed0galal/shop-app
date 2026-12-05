@@ -7,7 +7,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<title>Veto</title>
+<title>VETO</title>
 <style>
 /* ===== v3.0 واجهة جديدة: أكبر، أوضح، ألوان أقوى ===== */
 :root{ --bg:#eef2f1; --card:#fff; --text:#0f1f1c; --muted:#4f625e; --line:#d5dedb; --acc:#0b6b5d; --acc2:#084c42; --accsoft:#dff3ee; --good:#0f7a3a; --bad:#b4231b; --badsoft:#fdeceb; --warn:#a15c00; --warnsoft:#fff3dc; --shadow:0 2px 10px rgba(8,50,44,.10); --r:16px; }
@@ -170,7 +170,7 @@ details.more-stats > summary::after{ content:" ▾"; }
 <body>
 <header>
   <button id="lockBtn" title="قفل/دخول"><svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V8a4 4 0 017.5-2"/></svg></button>
-  <h1 id="appTitle" style="letter-spacing:1px">Veto</h1>
+  <h1 id="appTitle" style="letter-spacing:1px">VETO</h1>
   <span class="who" id="saveSt">محفوظ</span><span class="who" id="whoLbl"></span>
   <button id="darkBtn" title="فاتح/غامق"><svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z"/></svg></button>
 </header>
@@ -238,7 +238,7 @@ setTimeout(function(){
 <script>
 // ====== النواة: نفس منطق نسخة الكمبيوتر v19 بالظبط (جداول + حسابات) ======
 "use strict";
-const APP_VER = "3.0.2";
+const APP_VER = "3.0.3";
 const SCHEMA_V = 7;                 // نفس رقم ترحيلات الكمبيوتر (m1..m7 متطبّقة من الأول)
 const DRAW = "سحب شخصي";            // نوع مصروف بيتحسم من صافي الربح وبيتحسم من كاش الدرج
 const DEFAULTS = { shop_name:"", shop_phone:"", footer:"شكراً لزيارتكم", low_stock:"2",
@@ -3638,7 +3638,7 @@ function drawBackup(){
         // لو النسخة الجاهزة لسه صالحة، المشاركة بتتنادى قبل أي await (من نفس اللمسة)
         let pr = prep && prep.fp === fingerprint() ? prep : null;
         if (!pr) pr = await prepare();
-        const data = f => ({ files: [f], title: "نسخة احتياطية - Veto" });
+        const data = f => ({ files: [f], title: "نسخة احتياطية - VETO" });
         let shared = false;
         for (const f of [pr.fJson, pr.fTxt]){
           if (!navigator.share || !navigator.canShare || !navigator.canShare(data(f))) continue;
