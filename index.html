@@ -238,7 +238,7 @@ setTimeout(function(){
 <script>
 // ====== النواة: نفس منطق نسخة الكمبيوتر v19 بالظبط (جداول + حسابات) ======
 "use strict";
-const APP_VER = "3.1.0";
+const APP_VER = "3.2.0";
 const SCHEMA_V = 7;                 // نفس رقم ترحيلات الكمبيوتر (m1..m7 متطبّقة من الأول)
 const DRAW = "سحب شخصي";            // نوع مصروف بيتحسم من صافي الربح وبيتحسم من كاش الدرج
 const DEFAULTS = { shop_name:"", shop_phone:"", footer:"شكراً لزيارتكم", low_stock:"2",
@@ -1076,7 +1076,8 @@ function monthCompare(){
   const mFirst = t.slice(0, 8) + "01";
   const prev = new Date(t.slice(0,4) + "-" + t.slice(5,7) + "-01T12:00:00"); prev.setMonth(prev.getMonth() - 1);
   const pFirst = todayStr(prev), pLast = addDays(mFirst, -1);
-  return { cur: reportRange(mFirst, t), prev: reportRange(pFirst, pLast), curLabel: mFirst.slice(0,7), prevLabel: pFirst.slice(0,7) };
+  return { cur: reportRange(mFirst, t), prev: reportRange(pFirst, pLast), curLabel: mFirst.slice(0,7), prevLabel: pFirst.slice(0,7),
+    curA: mFirst, curB: t, prevA: pFirst, prevB: pLast };
 }
 function catProfit(a, b){
   const inR = ts => { const d = dayOf(ts); return d >= a && d <= b; };
@@ -1091,6 +1092,63 @@ function catProfit(a, b){
   return Object.values(by).map(r => ({ cat: r.cat, q: r.q, rev: rnd2(r.rev), cst: rnd2(r.cst), profit: rnd2(r.rev - r.cst) }))
     .sort((x,y) => y.profit - x.profit);
 }
+// ---------- طرق الدفع (فودافون كاش وإنستاباي كل واحدة لوحدها) ----------
+// الأسامي القديمة (تحويل، محفظة) مابنتعرضش في البيع بس مبيعاتها القديمة لسه بتتحسب باسمها في التقارير.
+const PAY_METHODS = ["كاش", "فيزا", "فودافون كاش", "إنستاباي", "مقسّم", "قسط"];
+const PAY_LEGACY = ["تحويل", "محفظة"];
+function payBreakdown(a, b){
+  const inR = ts => { const d = dayOf(ts); return d >= a && d <= b; };
+  const by = {};
+  for (const s of DB.sales.filter(s => inR(s.ts))){
+    const k = String(s.payment || "كاش");
+    const o = by[k] || (by[k] = { k, n: 0, t: 0 });
+    o.n++; o.t += +s.total || 0;
+  }
+  const order = PAY_METHODS.concat(PAY_LEGACY);
+  return Object.keys(by).sort((x, y) => {
+    const ix = order.indexOf(x), iy = order.indexOf(y);
+    return (ix < 0 ? 99 : ix) - (iy < 0 ? 99 : iy) || (x < y ? -1 : 1);
+  }).map(k => ({ k, n: by[k].n, t: rnd2(by[k].t) }));
+}
+// ربح كل صنف في فترة: بيوزّع خصم الفاتورة على الأصناف بنسبة قيمتها، وبيحسم المرتجعات.
+// مجموع الأرباح هنا = ربح الفترة اللي في الملخص بالظبط.
+function itemProfit(a, b){
+  const inR = ts => { const d = dayOf(ts); return d >= a && d <= b; };
+  const by = {};
+  const add = (nm, q, rev, cost) => { const r = by[nm] || (by[nm] = { nm, q: 0, rev: 0, cost: 0 }); r.q += q; r.rev += rev; r.cost += cost; };
+  const nameOf = vid => { const v = getVariant(vid); const p = v ? DB.products.find(x => x.id === v.product_id) : null; return p ? p.name : (v ? vName(v) : "?"); };
+  for (const s of DB.sales.filter(s => inR(s.ts))){
+    const items = DB.sale_items.filter(x => x.sale_id === s.id);
+    const sumRev = items.reduce((q,i) => q + i.price * i.qty, 0);
+    for (const i of items){
+      const share = sumRev > 0 ? (i.price * i.qty) / sumRev : 0;
+      add(nameOf(i.variant_id), i.qty, i.price * i.qty - (+s.discount || 0) * share, i.cost * i.qty);
+    }
+  }
+  for (const r of DB.returns.filter(r => inR(r.ts))) add(nameOf(r.variant_id), -(+r.qty || 0), -(+r.refund || 0), -(+r.cost || 0) * (+r.qty || 0));
+  return Object.values(by).map(r => ({ nm: r.nm, q: rnd2(r.q), rev: rnd2(r.rev), profit: rnd2(r.rev - r.cost),
+    margin: r.rev > 0 ? Math.round((r.rev - r.cost) / r.rev * 100) : 0 })).sort((x,y) => y.profit - x.profit);
+}
+// ساعات البيع: عدد الفواتير وقيمتها في كل ساعة
+function hourStats(a, b){
+  const inR = ts => { const d = dayOf(ts); return d >= a && d <= b; };
+  const hours = [];
+  for (let i = 0; i < 24; i++) hours.push({ h: i, n: 0, t: 0 });
+  for (const s of DB.sales.filter(s => inR(s.ts))){
+    const hh = Number(String(s.ts || "").slice(11, 13));
+    if (!(hh >= 0 && hh < 24)) continue;
+    hours[hh].n++; hours[hh].t += +s.total || 0;
+  }
+  const busiest = hours.slice().sort((x,y) => y.n - x.n || y.t - x.t)[0];
+  return { hours, busiest: busiest && busiest.n ? busiest : null };
+}
+function hourLabel(h){
+  if (h === 0) return "١٢ بالليل";
+  if (h === 12) return "١٢ الضهر";
+  if (h < 12) return h + " الصبح";
+  return (h - 12) + " بعد الضهر";
+}
+
 function reorderList(){
   const thr = lowThreshold(); const since = addDays(todayStr(), -30);
   const out = [];
@@ -1821,8 +1879,8 @@ function drawSale(){
       <select id="payMethod" title="طريقة الدفع">
         <option value="كاش">كاش</option>
         <option value="فيزا">فيزا</option>
-        <option value="تحويل">تحويل</option>
-        <option value="محفظة">محفظة</option>
+        <option value="فودافون كاش">فودافون كاش</option>
+        <option value="إنستاباي">إنستاباي</option>
         <option value="مقسّم">مقسّم (كاش + فيزا)</option>
         <option value="قسط">قسط / أجل</option>
       </select>
@@ -2701,9 +2759,9 @@ async function drawReports(){
     <div class="stat"><div>مصروفات النهارده</div><b>${money(r.exp)} ج</b><span>صافي الربح بعد المصروفات: ${money(r.netProfit)} ج</span></div>
     <div class="stat"><div>مبيعات الشهر (${mFirst.slice(0,7)})</div><b>${money(rm.net)} ج</b><span>ربح ${money(rm.profit)} — صافي بعد المصروفات ${money(rm.netProfit)}</span></div>
     <div class="stat"><div>إجمالي المتبقي على العملاء</div><b>${money(listCustomers("", 10000).reduce((s,c) => s + Math.max(c.bal, 0), 0))} ج</b></div>
-    <button class="menu-item" data-r="range"><span class="ico">🗓</span><div>تقرير فترة مخصصة<span class="muted">من يوم ليوم — ملخص وفواتير وتصدير</span></div></button>
+    <button class="menu-item" data-r="range"><span class="ico">🗓</span><div>تقرير فترة مخصصة<span class="muted">من يوم ليوم: طرق الدفع، أرباح الأصناف، ساعات البيع</span></div></button>
     <button class="menu-item" data-r="closing"><span class="ico">🧮</span><div>تقفيل اليوم<span class="muted">كاش الدرج المتوقع</span></div></button>
-    <button class="menu-item" data-r="compare"><span class="ico">📆</span><div>مقارنة بالشهر اللي فات<span class="muted">مبيعات وربح</span></div></button>
+    <button class="menu-item" data-r="compare"><span class="ico">📆</span><div>مقارنة بالشهر اللي فات<span class="muted">مبيعات وربح وطرق الدفع</span></div></button>
     <button class="menu-item" data-r="cat"><span class="ico">🏷</span><div>ربحية الأقسام<span class="muted">أي قسم بيكسب أكتر</span></div></button>
     <button class="menu-item" data-r="emp"><span class="ico">🧑‍💼</span><div>مبيعات كل بائع<span class="muted">حسب الاسم على الفاتورة</span></div></button>
     <button class="menu-item" data-r="reorder"><span class="ico">📋</span><div>قايمة النواقص للطلب<span class="muted">تصدير CSV</span></div></button>
@@ -2807,12 +2865,29 @@ function rangeSheet(){
     const topRows = R.top.map(([nm, q]) => `<div class="card">${esc(nm)} — ${q} قطعة</div>`).join("");
     const slowRows = R.slow.map(x => `<div class="card">${esc(variantLabel(x.v))} — موجود ${x.v.qty} — آخر بيع ${x.ls || "أبدًا"}</div>`).join("");
     const saleRows = R.sales.slice(0, 40).map(s => `<div class="card" data-sid="${s.id}" style="cursor:pointer">فاتورة ${s.id} — ${money(s.total)} ج — ${esc(s.payment)} <span class="muted">${s.ts} — ${esc(s.user_name || "")}</span></div>`).join("");
+    const PB = payBreakdown(a, b);
+    const IP = itemProfit(a, b);
+    const H = hourStats(a, b);
+    const pbRows = PB.map(r => `<tr><td>${esc(r.k)}</td><td>${r.n}</td><td>${money(r.t)} ج</td></tr>`).join("");
+    const ipTop = IP.slice(0, 12);
+    const ipRows = ipTop.map(r => `<tr><td>${esc(r.nm)}</td><td>${r.q}</td><td>${money(r.rev)}</td><td>${money(r.profit)}</td><td>${r.margin}%</td></tr>`).join("");
+    const ipProfit = rnd2(IP.reduce((s,r) => s + r.profit, 0));
+    const hourRows = H.hours.filter(x => x.n > 0).map(x => `<tr><td>${hourLabel(x.h)}</td><td>${x.n}</td><td>${money(x.t)} ج</td></tr>`).join("");
+    const peakLine = H.busiest ? `<div class="card">أكتر ساعة بيعًا: <b>${hourLabel(H.busiest.h)}</b>، ${H.busiest.n} فاتورة بـ ${money(H.busiest.t)} ج</div>` : "";
     sh.querySelector("#rg-out").innerHTML = `
       <div class="stat"><div>صافي مبيعات الفترة</div><b>${money(base.net)} ج</b><span>${base.count} فاتورة${base.retTotal ? " — مرتجع " + money(base.retTotal) : ""}</span></div>
       <div class="stat"><div>ربح الفترة</div><b>${money(base.profit)} ج</b><span>صافي بعد مصروفات ${money(base.exp)}: ${money(base.netProfit)} ج</span></div>
       <div class="card">تحصيلات أقساط: <b>${money(base.coll)} ج</b></div>
       <div class="card">كاش داخل: <b>${money(R.cashIn)} ج</b> — كاش خارج: <b>${money(R.cashOut)} ج</b> — صافي الحركة: <b>${money(R.cashNet)} ج</b></div>
       <div class="card">قيمة المخزون الحالي (بالشراء): <b>${money(R.stockVal)} ج</b> — متبقي أقساط على العملاء: <b>${money(R.instOut)} ج</b></div>
+      <h3>طرق الدفع</h3>
+      ${pbRows ? `<table class="grid"><tr><th>الطريقة</th><th>فواتير</th><th>الإجمالي</th></tr>${pbRows}</table>` : '<div class="muted">مفيش مبيعات</div>'}
+      <h3>أرباح الأصناف</h3>
+      ${ipRows ? `<table class="grid"><tr><th>الصنف</th><th>قطع</th><th>مبيعات</th><th>ربح</th><th>هامش</th></tr>${ipRows}</table>
+        <div class="card">إجمالي ربح الأصناف: <b>${money(ipProfit)} ج</b>${IP.length > ipTop.length ? `<span class="muted"> (أعلى ١٢ من ${IP.length} صنف)</span>` : ""}</div>` : '<div class="muted">مفيش مبيعات</div>'}
+      <h3>ساعات البيع</h3>
+      ${peakLine}
+      ${hourRows ? `<table class="grid"><tr><th>الساعة</th><th>فواتير</th><th>مبيعات</th></tr>${hourRows}</table>` : '<div class="muted">مفيش مبيعات</div>'}
       <h3>أكتر الأصناف مبيعًا</h3>${topRows || '<div class="muted">مفيش مبيعات</div>'}
       <h3>أصناف راقدة (ماتباعتش من 30 يوم)</h3>${slowRows || '<div class="muted">مفيش</div>'}
       <h3>فواتير الفترة (دوس عليها تشوفها)</h3>${saleRows || '<div class="muted">مفيش فواتير</div>'}`;
@@ -2821,8 +2896,13 @@ function rangeSheet(){
       "عدد الفواتير: " + base.count + "\nصافي المبيعات: " + money(base.net) + " ج\nالمرتجعات: " + money(base.retTotal) +
       " ج\nالربح: " + money(base.profit) + " ج\nالمصروفات: " + money(base.exp) + " ج\nصافي الربح بعد المصروفات: " + money(base.netProfit) +
       " ج\nتحصيلات أقساط: " + money(base.coll) + " ج\nكاش داخل: " + money(R.cashIn) + " ج\nكاش خارج: " + money(R.cashOut) +
-      " ج\nقيمة المخزون الحالي: " + money(R.stockVal) + " ج\nمتبقي أقساط على العملاء: " + money(R.instOut) + " ج\n\nأكتر الأصناف مبيعًا:\n" +
-      R.top.map(([nm, q]) => nm + " — " + q + " قطعة").join("\n");
+      " ج\nقيمة المخزون الحالي: " + money(R.stockVal) + " ج\nمتبقي أقساط على العملاء: " + money(R.instOut) + " ج\n\nطرق الدفع:\n" +
+      (PB.map(r => r.k + ": " + r.n + " فاتورة، " + money(r.t) + " ج").join("\n") || "مفيش") +
+      "\n\nأرباح الأصناف:\n" + (ipTop.map(r => r.nm + ": " + r.q + " قطعة، مبيعات " + money(r.rev) + "، ربح " + money(r.profit) + " ج، هامش " + r.margin + "%").join("\n") || "مفيش") +
+      "\n\nساعات البيع:\n" + (H.busiest ? "أكتر ساعة: " + hourLabel(H.busiest.h) + "، " + H.busiest.n + " فاتورة\n" : "") +
+      H.hours.filter(x => x.n > 0).map(x => hourLabel(x.h) + ": " + x.n + " فاتورة، " + money(x.t) + " ج").join("\n") +
+      "\n\nأكتر الأصناف مبيعًا:\n" +
+      R.top.map(([nm, q]) => nm + "، " + q + " قطعة").join("\n");
   };
   sh.querySelector("#rg-csv").onclick = () => {
     if (!lastA){ toast("اعرض التقرير الأول", true); return; }
@@ -2838,15 +2918,24 @@ function rangeSheet(){
 function compareSheet(){
   const m = monthCompare();
   const row = (lbl, a, b) => `<tr><td>${lbl}</td><td>${money(a)}</td><td>${money(b)}</td></tr>`;
+  const pc = payBreakdown(m.curA, m.curB), pp = payBreakdown(m.prevA, m.prevB);
+  const names = [];
+  for (const x of pc.concat(pp)) if (names.indexOf(x.k) < 0) names.push(x.k);
+  const getP = (arr, k) => (arr.find(x => x.k === k) || { n: 0, t: 0 });
+  const payRows = names.map(k => `<tr><td>${esc(k)}</td><td>${getP(pc,k).n} — ${money(getP(pc,k).t)}</td><td>${getP(pp,k).n} — ${money(getP(pp,k).t)}</td></tr>`).join("");
   sheet(`<h3>مقارنة الشهور</h3>
     <table class="grid"><tr><th></th><th>${m.curLabel}</th><th>${m.prevLabel}</th></tr>
     ${row("المبيعات", m.cur.net, m.prev.net)}${row("عدد الفواتير", m.cur.count, m.prev.count)}
     ${row("الربح", m.cur.profit, m.prev.profit)}${row("المصروفات", m.cur.exp, m.prev.exp)}
     ${row("صافي الربح", m.cur.netProfit, m.prev.netProfit)}${row("تحصيلات الأقساط", m.cur.coll, m.prev.coll)}
-    </table><button id="cmp-print">🖨 طباعة</button> <button id="x" class="cancel" onclick="document.getElementById('modal').classList.remove('on')">قفل</button>`);
-  const tb = $("#modal").querySelector("table");
+    </table>
+    <h3>طرق الدفع</h3>
+    <table class="grid"><tr><th>الطريقة</th><th>${m.curLabel}</th><th>${m.prevLabel}</th></tr>${payRows || '<tr><td colspan="3">مفيش مبيعات</td></tr>'}</table>
+    <div class="muted">الخانة فيها عدد الفواتير وقيمتها. تحويل ومحفظة أسامي قديمة، مبيعاتها القديمة لسه بتتحسب لوحدها.</div>
+    <button id="cmp-print">🖨 طباعة</button> <button id="x" class="cancel" onclick="document.getElementById('modal').classList.remove('on')">قفل</button>`);
+  const tables = Array.from($("#modal").querySelectorAll("table"));
   $("#cmp-print").onclick = () => {
-    $("#pg-receipt").innerHTML = `<div id="receipt"><h3>مقارنة الشهور</h3>${tb.outerHTML}<p style='color:#777'>طُبع في ${now()}</p></div>`;
+    $("#pg-receipt").innerHTML = `<div id="receipt"><h3>مقارنة الشهور</h3>${tables.map(t => t.outerHTML).join("")}<p style='color:#777'>طُبع في ${now()}</p></div>`;
     window.print();
   };
 }
@@ -3867,6 +3956,14 @@ function boot(){
       if (e2 && e2.quota && e2.usage / e2.quota > 0.85) errBar("مساحة التخزين على الموبايل قربت تخلص — نزّل نسخة احتياطية من المزيد ← النسخ الاحتياطي");
     }).catch(() => {});
     applyDark(); refreshLock(); show(curPage);
+    // اختصارات الأيقونة: ?go=sale أو ?go=close أو ?go=reports
+    const goTo = new URLSearchParams(location.search).get("go");
+    if (goTo){
+      try { history.replaceState(null, "", location.pathname); } catch (e2){}
+      if (goTo === "sale") show("sale");
+      else if (goTo === "reports") show("reports");
+      else if (goTo === "close") closingSheet();
+    }
   }).catch(e => {
     errBar("مشكلة في تحميل البيانات: " + (e.message || e));
     applyDark(); refreshLock(); show(curPage);

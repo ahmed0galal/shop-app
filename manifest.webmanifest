@@ -1,4 +1,5 @@
 {
+  "id": "./index.html",
   "name": "VETO",
   "short_name": "VETO",
   "description": "كاشير المحل: بيع، مخزون، عملاء، تقارير — بيشتغل أوفلاين",
@@ -7,12 +8,21 @@
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "orientation": "portrait",
+  "orientation": "any",
   "background_color": "#0a3d36",
   "theme_color": "#0a3d36",
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
     { "src": "icon-512-mask.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "screenshots": [
+    { "src": "shot-home.png", "sizes": "500x757", "type": "image/png", "form_factor": "narrow", "label": "الرئيسية: مبيعات النهارده وزر البيع" },
+    { "src": "shot-reports.png", "sizes": "500x757", "type": "image/png", "form_factor": "narrow", "label": "تقرير الفترة: طرق الدفع وأرباح الأصناف" }
+  ],
+  "shortcuts": [
+    { "name": "بيع جديد", "short_name": "بيع", "url": "./index.html?go=sale", "icons": [{ "src": "icon-192.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "تقفيل اليوم", "short_name": "تقفيل", "url": "./index.html?go=close", "icons": [{ "src": "icon-192.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "التقارير", "short_name": "تقارير", "url": "./index.html?go=reports", "icons": [{ "src": "icon-192.png", "sizes": "192x192", "type": "image/png" }] }
   ]
 }
