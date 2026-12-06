@@ -238,13 +238,14 @@ setTimeout(function(){
 <script>
 // ====== النواة: نفس منطق نسخة الكمبيوتر v19 بالظبط (جداول + حسابات) ======
 "use strict";
-const APP_VER = "3.0.3";
+const APP_VER = "3.1.0";
 const SCHEMA_V = 7;                 // نفس رقم ترحيلات الكمبيوتر (m1..m7 متطبّقة من الأول)
 const DRAW = "سحب شخصي";            // نوع مصروف بيتحسم من صافي الربح وبيتحسم من كاش الدرج
 const DEFAULTS = { shop_name:"", shop_phone:"", footer:"شكراً لزيارتكم", low_stock:"2",
   backup_dir2:"", pin_hash:"", receipt:"A5", auto_print:"0",
   loyalty_on:"1", loyalty_earn_per:"100", loyalty_point_value:"1",
-  max_discount:"20", pin_fails:"0", pin_lock_until:"", dark_mode:"0", idle_min:"10", perms_v22:"" };
+  max_discount:"20", pin_fails:"0", pin_lock_until:"", dark_mode:"0", idle_min:"10", perms_v22:"",
+  last_bk_share:"", last_bk_dl:"", bk_since:"", bk_nudge_off:"" };
 const PERMS = [["discount","خصم أو سعر فوق الحد المسموح"],["ret","مرتجع واستبدال"],["cancel","إلغاء فاتورة"],
   ["edit","تعديل الأصناف والكميات والجرد"],["reports","فتح صفحة التقارير"],
   ["expenses","المصروفات"],["collect","تحصيل الأقساط"],["purchases","المشتريات والموردين"]];
@@ -1350,6 +1351,74 @@ function previewBackupText(json){
   const d = JSON.parse(json);
   if (!d || !Array.isArray(d.sales) || !Array.isArray(d.variants)) throw new Error("الملف ده مش نسخة احتياطية صح");
   return { file: backupSummary(d), now: backupSummary(DB) };
+}
+
+// ---------- حالة النسخة الاحتياطية: آخر إرسال (برة الموبايل) وآخر حفظ (على الموبايل) ----------
+// الصياغة هنا مهمة: بنقول "اتبعتت" بس، وعمرنا ما بنقول إن الملف وصل أو إن حد استلمه.
+const BK_AMBER_DAYS = 3, BK_RED_DAYS = 7;
+function bkDaysSince(day){
+  if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const d = Math.round((new Date(todayStr() + "T12:00:00") - new Date(day + "T12:00:00")) / 86400000);
+  return isNaN(d) ? null : Math.max(0, d);
+}
+function bkCountFrom(){   // من إمتى بنعد: آخر إرسال، أو أول يوم الميزة دي اشتغلت
+  const s = getSetting("last_bk_share") || "", since = getSetting("bk_since") || "";
+  if (s && since) return s > since ? s : since;
+  return s || since || todayStr();
+}
+function bkDaysNoShare(){ return bkDaysSince(bkCountFrom()); }
+function bkLevel(){ const d = bkDaysNoShare(); return d == null ? 0 : d > BK_RED_DAYS ? 2 : d > BK_AMBER_DAYS ? 1 : 0; }
+function bkShareText(){
+  const s = getSetting("last_bk_share"); if (!s) return "لسه مفيش نسخة اتبعتت برة الموبايل";
+  const d = bkDaysSince(s);
+  return d === 0 ? "آخر نسخة اتبعتت: النهارده" : "آخر نسخة اتبعتت: من " + d + " يوم (" + s + ")";
+}
+function bkDlText(){
+  const s = getSetting("last_bk_dl"); if (!s) return "لسه مفيش نسخة اتحفظت على الموبايل";
+  const d = bkDaysSince(s);
+  return d === 0 ? "آخر نسخة اتحفظت على الموبايل: النهارده" : "آخر نسخة اتحفظت على الموبايل: من " + d + " يوم (" + s + ")";
+}
+function bkFileName(){ return "نسخة-احتياطية-" + todayStr() + ".json"; }
+async function buildBackupFile(){
+  const vb = await makeVerifiedBackup();
+  return { vb, fJson: new File([vb.text], bkFileName(), { type: "application/json" }), fTxt: new File([vb.text], bkFileName(), { type: "text/plain" }) };
+}
+function saveBackupToPhone(pr){   // على الموبايل بس
+  const blob = new Blob([pr.vb.text], { type: "application/json" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = bkFileName(); a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  setSetting("last_bk_dl", todayStr()); saveSoon();
+}
+async function tryShareBackup(pr){   // "shared" أو "cancel" أو "no"
+  const data = f => ({ files: [f], title: "نسخة احتياطية - VETO" });
+  for (const f of [pr.fJson, pr.fTxt]){
+    if (!navigator.share || !navigator.canShare || !navigator.canShare(data(f))) continue;
+    try { await navigator.share(data(f)); return "shared"; }
+    catch (e){ if (e && e.name === "AbortError") return "cancel"; }
+  }
+  return "no";
+}
+async function shareBackupNow(pr){
+  if (!pr) pr = await buildBackupFile();
+  const r = await tryShareBackup(pr);
+  if (r === "shared"){ setSetting("last_bk_share", todayStr()); saveSoon(); toast("اتبعتت النسخة ✔ اتفحصت: " + backupSummaryText(pr.vb.sum)); return "shared"; }
+  if (r === "cancel") return "cancel";
+  saveBackupToPhone(pr);
+  toast("المشاركة مش شغالة على الموبايل ده، فنزّلت النسخة على الموبايل. ابعتها بنفسك (واتساب أو درايف) عشان تبقى برة الموبايل ✔", true);
+  return "downloaded";
+}
+// بعد ما التقفيلة تتحفظ: سؤال ودي عن نسخة احتياطية (مرة واحدة في اليوم)
+async function afterClosingBackupPrompt(){
+  if (getSetting("last_bk_share") === todayStr()) return;
+  let pr = null;
+  try { pr = await buildBackupFile(); } catch (e){ return; }
+  const box = dlgOpen(`<h3>التقفيلة اتحفظت ✔</h3>
+    <div class="muted" style="margin-bottom:4px">تحب تبعت نسخة احتياطية دلوقتي؟ (واتساب أو درايف)</div>
+    <div class="muted" style="margin-bottom:4px">${esc(bkShareText())}</div>
+    <button class="primary" id="clb-yes">📤 ابعت نسخة دلوقتي</button>
+    <button class="cancel" id="clb-no">مش دلوقتي</button>`);
+  box.querySelector("#clb-no").onclick = dlgClose;
+  box.querySelector("#clb-yes").onclick = async () => { dlgClose(); try { await shareBackupNow(pr); } catch (e){ toast("مقدرتش أبعت النسخة. جرب من صفحة النسخ الاحتياطي.", true); } };
 }
 
 // ---------- تقفيلات اليوم المحفوظة ----------
@@ -2669,7 +2738,7 @@ function closingSheet(){
   sh.querySelector("#cl-save").onclick = async () => {
     if (!lastC){ toast("احسب الأول", true); return; }
     if (DB.day_closings.some(c => c.day === lastC.day) && !await uiConfirm("اليوم ده متقفل قبل كده. تحفظ تقفيلة تانية له؟")) return;
-    try { saveClosing(lastC); await logAct("تقفيل يوم", lastC.day + "، متوقع " + money(lastC.expected) + (lastC.actual != null ? "، فعلي " + money(lastC.actual) : "")); await saveNow(); toast("اتحفظت التقفيلة ✔"); }
+    try { saveClosing(lastC); await logAct("تقفيل يوم", lastC.day + "، متوقع " + money(lastC.expected) + (lastC.actual != null ? "، فعلي " + money(lastC.actual) : "")); await saveNow(); toast("اتحفظت التقفيلة ✔"); afterClosingBackupPrompt(); }
     catch (e){ toast(e.message, true); }
   };
   sh.querySelector("#cl-past").onclick = () => closingsListSheet();
@@ -2935,8 +3004,11 @@ function drawHome(){
   const mx = Math.max(1, ...days.map(d => d.v));
   const chart = '<div class="chart">' + days.map(d =>
     `<div class="bar-w" title="${d.lbl}: ${money(d.v)} ج"><div class="bar" style="height:${Math.max(2, Math.round(d.v / mx * 90))}px"></div><span>${d.lbl}</span></div>`).join("") + "</div>";
-  const bkDl = getSetting("last_bk_dl");
-  const bkDays = bkDl ? Math.max(0, Math.round((new Date(t + "T12:00:00") - new Date(bkDl + "T12:00:00")) / 86400000)) : 9999;
+  const bkLvl = bkLevel();
+  const bkD = bkDaysNoShare();
+  const sharedToday = getSetting("last_bk_share") === t;
+  // تذكير هادي بعد ٦ المغرب: بس لو النهارده لسه مافيش نسخة اتبعتت، ومفيش تنبيه أكبر شغال
+  const bkNudge = bkLvl === 0 && !sharedToday && new Date().getHours() >= 18 && DB.sales.length > 0 && getSetting("bk_nudge_off") !== t;
   const nAlert = nout + nlow;
   pg.innerHTML = `
     <div class="hero"><div class="lbl">مبيعات النهارده</div>
@@ -2949,12 +3021,14 @@ function drawHome(){
       <button data-h="ret" class="tile alt"><span class="ico"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg></span>مرتجع / استبدال</button>
       <button data-h="exp" class="tile alt"><span class="ico"><svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.8"/><path d="M6 12h.01M18 12h.01"/></svg></span>مصروفات</button>
     </div>
-    ${bkDays > 7 ? `<button data-h="backup" class="alert amb"><span class="wi">${ICO.warn}</span><span>مفيش نسخة احتياطية من ${bkDays < 9000 ? Math.trunc(bkDays) + " يوم" : "فترة"}<small>اضغط وابعت نسخة لنفسك (واتساب أو درايف)</small></span><span class="go">‹</span></button>` : ""}
+    ${bkLvl ? `<button data-h="backup" class="alert ${bkLvl === 2 ? "red" : "amb"}"><span class="wi">${ICO.warn}</span><span>آخر نسخة اتبعتت من ${bkD} يوم<small>${bkLvl === 2 ? "خد نسخة برة الموبايل النهارده. واتساب أو درايف" : "ابعت نسخة لنفسك (واتساب أو درايف)"}</small></span><span class="go">‹</span></button>` : ""}
     <div class="alerts">
       ${instOut > 0.004 ? `<button data-h="plans" class="alert red"><span>متبقي على العملاء<b> ${money(instOut)} ج</b>${supDebt > 0.004 ? "<small>وللموردين: " + money(supDebt) + " ج</small>" : ""}</span><span class="go">‹</span></button>` : ""}
       ${nAlert > 0 ? `<button data-h="prod" class="alert amb"><span>أصناف قربت تخلص<b> ${nAlert}</b><small>خلصت: ${nout} — قربت: ${nlow}</small></span><span class="go">‹</span></button>` : ""}
       ${r.coll > 0.004 ? `<div class="card"><div class="grow">تحصيلات النهارده: <b class="good-t">${money(r.coll)} ج</b></div></div>` : ""}
     </div>
+    ${bkNudge ? `<div class="card"><div class="grow">النهارده لسه ماخدتش نسخة برة الموبايل. خد دقيقة وابعت نسخة (واتساب أو درايف).</div>
+      <div class="row2" style="margin:0;flex:1 1 100%"><button data-h="backup">ابعت نسخة</button><button id="bk-nudge-x">بعدين</button></div></div>` : ""}
     <div class="mini-row">
       <button data-h="close">${ICO.calc} تقفيل اليوم</button>
       <button data-h="rep">${ICO.chart} التقارير</button>
@@ -2977,6 +3051,8 @@ function drawHome(){
     else if (k === "prod") show("products");
     else moreSection(k === "ret" ? "returns" : k);
   });
+  const nx = pg.querySelector("#bk-nudge-x");
+  if (nx) nx.onclick = () => { setSetting("bk_nudge_off", todayStr()); saveSoon(); const c = nx.closest(".card"); if (c) c.remove(); };
   const g = $("#homeGuide");
   if (!DB.variants.length){
     g.innerHTML = `<div class="card" style="background:#fff8e1;color:#1f2937"><div class="grow"><b>أول مرة؟ ٣ خطوات بس:</b>
@@ -3597,9 +3673,13 @@ function drawBackup(){
   showSub("النسخ الاحتياطي والاستيراد", body => {
     body.innerHTML = `
       <h3>نسخة احتياطية (JSON)</h3>
+      <div class="card" id="bk-status"></div>
       <button id="bk-share" class="primary" style="width:100%">📤 ابعت نسخة احتياطية (واتساب / درايف / إيميل)</button>
       <div class="muted" style="margin:4px 0 8px">النسخ اللي جوه التطبيق بتتمسح لو مسحت بيانات المتصفح أو الموبايل ضاع. ابعت نسخة لنفسك كل أسبوع.</div>
-      <button id="bk-exp" style="width:100%">⬇ تنزيل نسخة احتياطية</button>
+      <button id="bk-exp" style="width:100%">⬇ تنزيل نسخة احتياطية على الموبايل</button>
+      <div class="muted" style="margin:4px 0 8px">التنزيل بيحط الملف على الموبايل بس. النسخة اللي بتتبعت (واتساب أو درايف) هي اللي بتفضل لو الموبايل ضاع.</div>
+      <label class="cam" style="display:block;margin-top:8px"><button type="button" style="width:100%">🔍 افحص ملف نسخة (من غير استرجاع)</button>
+      <input id="bk-checkin" type="file" accept="application/json,.json"></label>
       <label class="cam" style="display:block;margin-top:8px"><button type="button" style="width:100%">⬆ استرجاع نسخة JSON</button>
       <input id="bk-imp" type="file" accept="application/json,.json"></label>
       <h3 style="margin-top:14px">نسخ تلقائية محفوظة جوه التطبيق (آخر 14 يوم)</h3>
@@ -3616,47 +3696,33 @@ function drawBackup(){
       </div>
       <h3 style="margin-top:14px">خطير</h3>
       <button id="bk-wipe" class="danger" style="width:100%">مسح كل البيانات على الموبايل</button>`;
-    const bkName = () => "نسخة-احتياطية-" + todayStr() + ".json";
+    const statusHtml = () => `<div class="grow"><div><b>${esc(bkShareText())}</b></div><div class="muted">${esc(bkDlText())}</div><div class="muted">النسخة اللي على الموبايل لوحدها مش كفاية: لو الموبايل ضاع أو مسحت بيانات المتصفح، بتروح معاهم.</div></div>`;
+    const refreshStatus = () => { const s = body.querySelector("#bk-status"); if (s) s.innerHTML = statusHtml(); };
+    refreshStatus();
+    const bkName = () => bkFileName();
     const fingerprint = () => TABLES.map(t => DB[t].length + ":" + (DB[t].length ? DB[t][DB[t].length - 1].id : 0)).join("|") + "|" + JSON.stringify(DB.settings).length;
     let prep = null;   // نسخة جاهزة ومتفحوصة من قبل ما يدوس، عشان المشاركة تتنادى فورًا من اللمسة
     const prepare = async () => {
       const fp = fingerprint();
       if (prep && prep.fp === fp) return prep;
-      const vb = await makeVerifiedBackup();
-      prep = { fp, vb, fJson: new File([vb.text], bkName(), { type: "application/json" }), fTxt: new File([vb.text], bkName(), { type: "text/plain" }) };
+      const bf = await buildBackupFile();
+      prep = { fp, vb: bf.vb, fJson: bf.fJson, fTxt: bf.fTxt };
       return prep;
     };
     prepare().catch(() => {});
-    const doDownload = pr => {
-      const blob = new Blob([pr.vb.text], { type: "application/json" });
-      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = bkName(); a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-      setSetting("last_bk_dl", todayStr()); saveSoon();
-    };
     body.querySelector("#bk-share").onclick = async () => {
       try {
         // لو النسخة الجاهزة لسه صالحة، المشاركة بتتنادى قبل أي await (من نفس اللمسة)
         let pr = prep && prep.fp === fingerprint() ? prep : null;
         if (!pr) pr = await prepare();
-        const data = f => ({ files: [f], title: "نسخة احتياطية - VETO" });
-        let shared = false;
-        for (const f of [pr.fJson, pr.fTxt]){
-          if (!navigator.share || !navigator.canShare || !navigator.canShare(data(f))) continue;
-          try { await navigator.share(data(f)); shared = true; break; }
-          catch (e){
-            if (e && e.name === "AbortError") return;   // هو اللي قفل نافذة المشاركة: مفيش رسالة
-            // NotAllowed/TypeError/غيرها: نجرب الصيغة التانية وبعدها التنزيل
-          }
-        }
-        if (shared){ setSetting("last_bk_dl", todayStr()); saveSoon(); toast("اتبعتت النسخة ✔ اتفحصت: " + backupSummaryText(pr.vb.sum)); return; }
-        doDownload(pr);
-        toast("المشاركة مش شغالة على الموبايل ده فنزّلت النسخة في التنزيلات. ابعتها بنفسك من هناك ✔ (" + backupSummaryText(pr.vb.sum) + ")");
+        const r = await shareBackupNow(pr);
+        if (r !== "cancel") refreshStatus();
       } catch (e){ toast("مقدرتش أجهّز النسخة الاحتياطية. جرب تاني.", true); }
     };
     body.querySelector("#bk-exp").onclick = async () => {
       let pr; try { pr = await prepare(); } catch (e){ toast("مقدرتش أجهّز النسخة الاحتياطية. جرب تاني.", true); return; }
-      doDownload(pr);
-      toast("اتنزّلت النسخة ✔ اتفحصت: " + backupSummaryText(pr.vb.sum));
+      saveBackupToPhone(pr); refreshStatus();
+      toast("اتنزّلت النسخة على الموبايل ✔ ابعتها بنفسك (واتساب أو درايف) عشان تبقى برة الموبايل");
     };
     (async () => {
       const box = body.querySelector("#bk-snaps");
@@ -3689,6 +3755,29 @@ function drawBackup(){
       if (!await uiConfirm("الملف فيه: " + backupSummaryText(pv.file) + "\nاللي على الموبايل دلوقتي: " + backupSummaryText(pv.now) + "\nالاستيراد هيستبدل كل البيانات الحالية. متأكد؟")) return;
       try { await importData(txt); lockNow(); refreshLock(); applyDark(); drawMore(); toast("النسخة اترجعت ✔"); }
       catch (e2){ toast(e2.message, true); }
+    });
+    body.querySelector("#bk-checkin").addEventListener("change", async e => {
+      const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+      let raw, pv;
+      try { raw = await f.text(); pv = previewBackupText(raw); }
+      catch (e3){ toast("الملف ده مش نسخة احتياطية صح: " + (e3.message || ""), true); return; }
+      let meta = {};
+      try { const d0 = JSON.parse(raw); meta = { app: d0.app || "", schema: +d0.schema || 0 }; } catch (e4){}
+      const nowSm = backupSummary(DB);
+      const diff = pv.file.sales - nowSm.sales;
+      const cmp = diff === 0 ? "عدد الفواتير زي اللي على الموبايل بالظبط."
+        : diff > 0 ? "الملف فيه " + diff + " فاتورة أكتر من اللي على الموبايل، يعني أحدث من اللي عندك."
+        : "الملف فيه " + Math.abs(diff) + " فاتورة أقل من اللي على الموبايل، يعني أقدم من اللي عندك.";
+      const schemaWarn = (meta.schema && meta.schema > SCHEMA_V) ? '<div class="muted" style="color:var(--warn)">الملف ده من إصدار أحدث من التطبيق اللي معاك.</div>' : "";
+      const box = dlgOpen(`<h3>فحص ملف نسخة</h3>
+        <div class="muted" style="margin-bottom:6px">${esc(f.name)} (${Math.max(1, Math.round(f.size / 1024))} كيلوبايت)</div>
+        <div class="card"><div class="grow"><b>الملف فيه:</b> ${esc(backupSummaryText(pv.file))}</div></div>
+        <div class="card"><div class="grow"><b>اللي على الموبايل دلوقتي:</b> ${esc(backupSummaryText(nowSm))}</div></div>
+        <div class="muted">${esc(cmp)}</div>
+        ${schemaWarn}
+        <div class="muted">الفحص مابيغيّرش أي حاجة على الموبايل. لو عايز ترجّع الملف ده استخدم «استرجاع نسخة JSON».</div>
+        <button class="primary" id="bk-check-ok">تمام، قفل</button>`);
+      box.querySelector("#bk-check-ok").onclick = dlgClose;
     });
     body.querySelector("#bk-desk").addEventListener("change", async e => {
       const f = e.target.files[0]; e.target.value = ""; if (!f) return;
@@ -3772,6 +3861,7 @@ function boot(){
       setSetting("last_seen_ver", APP_VER);
       saveSoon();
     }
+    if (!getSetting("bk_since")) setSetting("bk_since", todayStr());   // بداية عد أيام النسخة الاحتياطية
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then(e2 => {
       if (e2 && e2.quota && e2.usage / e2.quota > 0.85) errBar("مساحة التخزين على الموبايل قربت تخلص — نزّل نسخة احتياطية من المزيد ← النسخ الاحتياطي");

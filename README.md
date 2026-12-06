@@ -1,7 +1,7 @@
-# shop-app (mobile PWA) - v3.0.2
+# shop-app (mobile PWA) - v3.1.0
 
 Live: https://ahmed0galal.github.io/shop-app/
-Repo: ahmed0galal/shop-app, branch main, (APP_VER 3.0.2, service worker cache shop-v17).
+Repo: ahmed0galal/shop-app, branch main, (APP_VER 3.1.0, service worker cache shop-v19).
 
 Files
 - index.html: the whole app (UI, logic, SQLite via sql.js, Arabic RTL). Single file.
@@ -11,9 +11,11 @@ Files
 
 Data rules
 - Data stays on the phone (browser storage). Migrations are additive only.
-- Backup: share or download a file from the app.
+- Backup: share or download a file from the app. Only a share counts as an off-device copy; a download stays on the phone.
 
 Changes by version (newest first)
+- 3.1.0: backup page shows last sent (off the phone) and last saved on the phone separately; a download no longer counts as a backup; home alert after 3 days with no sent copy, red after 7; end-of-day prompt to send a copy after saving the day close; quiet reminder on home after 6 PM; "check a backup file" button that reports what a file holds without restoring it. Wording never claims the file arrived.
+- 3.0.3: app label is VETO.
 - 3.0.2: app name is now Veto (title, header, manifest) and new hanger-with-V icon on a teal badge.
 - 3.0.0: new look. Big sell button, big touch targets, clearer home (today sales, 4 big jobs, alerts for customer balances / low stock / no backup), bigger Arabic text, stronger contrast, sticky "complete sale" bar, discount/seller folded away. Logic and data unchanged.
 - 2.2.4: share-backup falls back to download when the phone denies sharing; all errors in Arabic.
